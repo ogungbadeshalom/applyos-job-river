@@ -40,7 +40,8 @@ if (!noRank) {
   }
 }
 
-process.stdout.write(`Job River — term="${term}" limit=${limit} sources=${DEFAULT_SOURCES.map((s) => s.name).join(',')} rank=${profile ? 'on' : 'off'}\n`);
+const head = `Job River — term="${term}" limit=${limit} sources=${DEFAULT_SOURCES.map((s) => s.name).join(',')} rank=${profile ? 'on' : 'off'}`;
+(asJson ? process.stderr : process.stdout).write(head + '\n');
 
 const { top, counts, yields, rankError } = await runRiver({ term, limit, remote, profile });
 
