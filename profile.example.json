@@ -1,0 +1,56 @@
+{
+  "identity": {
+    "name": "Software Engineer",
+    "title": "Senior Full-Stack Engineer",
+    "seniority": "Senior",
+    "years_experience": 5
+  },
+  "location": {
+    "city": "Lagos",
+    "state": "Lagos",
+    "country": "NG",
+    "open_to_remote": true
+  },
+  "objective": {
+    "career_interests": ["building scalable web apps and APIs", "developer tooling"],
+    "employment_types": ["full_time"]
+  },
+  "eligibility": {
+    "work_authorization_countries": ["NG", "US"],
+    "sponsorship_needed": false
+  },
+  "skills": {
+    "primary": [
+      "typescript", "react", "nodejs", "postgresql", "python", "docker",
+      "aws", "kubernetes", "graphql", "ci/cd", "testing", "terraform", "linux"
+    ],
+    "secondary": ["microservices", "redis", "kafka"]
+  },
+  "experiences": [
+    {
+      "title": "Senior Software Engineer",
+      "company": "Fintech",
+      "start_date": "2021-01",
+      "end_date": null,
+      "is_current": true,
+      "is_internship": false,
+      "location": { "city": "Lagos", "country": "NG", "remote": true },
+      "description": "Designed and shipped a payment platform serving 1M+ requests/day. Owned the backend (Node/Postgres) and led the migration to Kubernetes.",
+      "skills": ["typescript", "nodejs", "postgresql", "kubernetes", "aws"]
+    },
+    {
+      "title": "Software Engineer",
+      "company": "SaaS Startup",
+      "start_date": "2018-03",
+      "end_date": "2020-12",
+      "is_current": false,
+      "is_internship": false,
+      "location": { "city": "Lagos", "country": "NG", "remote": true },
+      "description": "Built customer-facing React/Node features and the internal API gateway. Cut p95 latency 40%.",
+      "skills": ["react", "nodejs", "typescript", "postgresql"]
+    }
+  ],
+  "educations": [
+    { "school": "University", "degree": "B.Sc.", "field_of_study": "Computer Science", "end_year": 2017 }
+  ]
+}
