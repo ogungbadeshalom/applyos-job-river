@@ -2,5 +2,7 @@ node_modules/
 *.log
 *.sqlite
 profile.json
+seen.json
+*.jsonl
 .env
 .DS_Store

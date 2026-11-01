@@ -48,6 +48,22 @@ jobseek ──┼→ join + dedupe (stable URL key) → role-fit → rank (cross
   profile and each job *together* and returns a **relative** fit score (positive =
   match, negative = mismatch). Ordered descending.
 
+## Auto-refill (Actify-style continuous ingest, $0)
+
+Pull fresh jobs on a schedule; only genuinely new postings are emitted (persistent
+seen-set dedupes across runs, not just within one):
+
+```bash
+node refill.mjs --once --term "software engineer"       # pull new once
+node refill.mjs --interval 1800 --terms "swe,backend"   # loop every 30 min
+node refill.mjs --once --out jobs.jsonl                 # write new to a sink
+```
+
+- Seen-set persists in `seen.json` (gitignored) so the same URL is never re-emitted.
+- Free sources rotate live, so each pass surfaces fresh postings while never
+  duplicating — the same guarantee as an owned index, without owning it.
+- This is the mechanism that will back ApplyOS's background queue refill.
+
 ## Tests
 
 ```bash
@@ -62,6 +78,7 @@ src/sources/jobseek.mjs    keyless MCP adapter
 src/pipeline.mjs           join → dedupe → role-fit → rank
 src/rank.mjs               reranker client (configurable RERANK_URL)
 index.mjs                  CLI
+refill.mjs                 auto-refill daemon (scheduled, cross-run dedupe)
 profile.example.json       candidate profile (reranker schema)
 test/smoke.mjs             live self-check
 ```
