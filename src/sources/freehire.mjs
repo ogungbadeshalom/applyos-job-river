@@ -1,9 +1,22 @@
 // freehire source adapter — keyless hosted API, 4.7M+ live postings.
 // GET https://freehire.me/api/v1/jobs?limit=&page=&q= -> { data: [ ... ] }
-// Pure: fetch + normalise. No state.
+// NOTE (Nov 2026): freehire's server-side search is BROKEN — `q` (and
+// search/keyword/query/keywords) are all ignored; every page returns the same
+// random dump (IT roles, mostly France). So this adapter filters client-side:
+// after fetching, keep only postings whose title/company/description contains
+// any term keyword. That restores keyword intent until their API is fixed.
+// Pure: fetch + normalise + filter. No state.
 
 const ENDPOINT = 'https://freehire.me/api/v1/jobs';
 const PAGE_SIZE = 50;
+const MAX_PAGES = 4; // pages are identical while their search is broken; bound the dupes
+
+function termMatch(job, term) {
+  const words = String(term || '').toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+  if (!words.length) return true;
+  const hay = `${job.title || ''} ${job.company || ''} ${job.description || ''}`.toLowerCase();
+  return words.some((w) => hay.includes(w));
+}
 
 function stripTracking(raw) {
   if (!raw) return '';
@@ -57,8 +70,10 @@ function toCandidate(p) {
 /** Pull a paginated batch for a term (submitter calls role-fit filtering). */
 export async function fetchFreehire({ term, limit = 50 } = {}) {
   const max = Math.min(limit || 50, 200);
+  const seen = new Set();
   const out = [];
-  for (let page = 1; out.length < max; page++) {
+  const pages = Math.min(MAX_PAGES, Math.ceil(max / PAGE_SIZE) || 1);
+  for (let page = 1; page <= pages && out.length < max; page++) {
     const want = Math.min(PAGE_SIZE, max - out.length);
     let from;
     try {
@@ -68,7 +83,15 @@ export async function fetchFreehire({ term, limit = 50 } = {}) {
       throw e;
     }
     if (!from.length) break;
-    out.push(...from.map(toCandidate));
+    for (const p of from) {
+      const c = toCandidate(p);
+      const key = c.job_url || `${c.company}|${c.title}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      // Client-side keyword filter — freehire's own search is broken (ignores q).
+      if (termMatch(c, term)) out.push(c);
+      if (out.length >= max) break;
+    }
     if (from.length < want) break;
   }
   return out.slice(0, max);
