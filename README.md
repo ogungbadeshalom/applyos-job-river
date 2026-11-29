@@ -1,84 +1,114 @@
 # ApplyOS Job River
 
-**$0 live job aggregation with fit-ranking.** Pulls real postings from keyless
-free sources, dedupes to one schema, and ranks the best matches against a
-candidate profile using a pretrained cross-encoder reranker. Standalone — no
-desktop app, no dependencies (`npm install` not required, Node ≥ 18 enough).
+**$0 live job pool.** Pulls real job postings from free sources (company ATS
+boards + job search APIs), saves them into one local database with duplicates
+removed, and keeps the pool fresh on a schedule — so an app never runs out of
+new postings.
 
-> Part of ApplyOS's "never run out of jobs" discovery. This repo is the **river
-> engine** (sources → dedupe → rank); the desktop app consumes sources behind
-> the same `JobSource` seam.
+Standalone, no paid APIs, no `npm install` needed (Node ≥ 22 for the SQLite
+pool; Node ≥ 18 for the search CLI).
 
-## Sources (all $0, keyless)
-
-| Source | What it gives |
-|---|---|
-| **freehire** | 4.7M+ live postings straight from company ATS career pages (168 ATS, 700k companies), one schema, deduped. `https://freehire.me/api/v1/jobs` |
-| **jobseek** | live career-page job search over keyless MCP. `https://jseek.co/mcp` `search_jobs` |
-
-> License: jobseek's curated data is **CC BY-NC 4.0** — live search / registry
-> only, never mass-republish in a paid product. freehire is MIT (verify third-party
-> ATS feed terms for commercial use).
+> Part of ApplyOS's "never run out of jobs" discovery. This repo is the river
+> engine: **sources → one pool → fresh, ranked jobs**.
 
 ## Quick start
 
 ```bash
-node index.mjs "software engineer"            # search, unranked
-cp profile.example.json profile.json          # then re-run to enable fit-ranking
+# Search once (no pool)
+node index.mjs "software engineer"
 node index.mjs "backend engineer" --limit 30
-node index.mjs "ml engineer" --remote --limit 20
-node index.mjs "devops" --profile ~/profile.json --json
+
+# One full pool pass (all boards + expanded terms, saved to the DB)
+npm run pass          # = node src/daemon.mjs --once
+
+# Run forever: hourly refresh + keeps 500+ fresh jobs + HTTP stats API
+npm run daemon        # = node src/daemon.mjs   (API on :3115)
+
+# See pool numbers any time
+npm run stats
 ```
 
-- Profile (enables ranking): `profile.json` (see `profile.example.json`, matches
-  the reranker's exact schema). Reranker URL via `RERANK_URL` env
-  (default: the deployed service at `167.233.41.251:3110`).
-- The `--no-rank` flag skips the reranker (works with no profile).
+## What the pool gives you
 
-## How it works
+| Endpoint | What it does |
+|---|---|
+| `GET /pool/stats` | fresh count, added today, expired today, per-source yields |
+| `GET /pool/fresh?days=7&limit=100` | newest fresh jobs (last 7 days by default) |
+| `GET /healthz` | liveness |
 
-```
-freehire ─╮
-jobseek ──┼→ join + dedupe (stable URL key) → role-fit → rank (cross-encoder) → top N
-```
+Example: `curl localhost:3115/pool/stats`
 
-- Every source is independent — one dead source never kills the run (per-source
-  yield reported).
-- The reranker (`People2JobRanker`, open-source, 6M graded pairs) reads the
-  profile and each job *together* and returns a **relative** fit score (positive =
-  match, negative = mismatch). Ordered descending.
+## How a pass works
 
-## Auto-refill (Actify-style continuous ingest, $0)
+Every pass:
 
-Pull fresh jobs on a schedule; only genuinely new postings are emitted (persistent
-seen-set dedupes across runs, not just within one):
+1. **Boards** — fetches every **verified** company ATS board (Greenhouse /
+   Ashby / Lever public APIs). Only boards that responded with real jobs are in
+   `data/verified_slugs.json` — dead slugs never ship.
+2. **Terms** — expands one search term into 28 variations (seniority ×
+   discipline × remote) and queries the term sources (freehire, jobseek).
+3. **Dedupe + persist** — every candidate goes into the SQLite pool
+   (`data/pool.db`). Same URL (or same company::title) = refresh `last_seen`,
+   no duplicate. Jobs unseen for 14 days become `expired`.
+4. **Rank (optional)** — fit-scores the daily batch against a profile
+   (`RIVER_PROFILE=profile.json`). Local scoring is the always-on default and
+   costs $0. Setting `RERANK_URL` switches to a remote reranker; if that server
+   ever fails it logs loudly and falls back to local — never silently unranked.
 
-```bash
-node refill.mjs --once --term "software engineer"       # pull new once
-node refill.mjs --interval 1800 --terms "swe,backend"   # loop every 30 min
-node refill.mjs --once --out jobs.jsonl                 # write new to a sink
-```
+The daemon repeats this hourly, and refills when fresh jobs drop below a floor
+(`RIVER_FLOOR`, default 500).
 
-- Seen-set persists in `seen.json` (gitignored) so the same URL is never re-emitted.
-- Free sources rotate live, so each pass surfaces fresh postings while never
-  duplicating — the same guarantee as an owned index, without owning it.
-- This is the mechanism that will back ApplyOS's background queue refill.
+## Environment variables
 
-## Tests
+| Var | Default | Meaning |
+|---|---|---|
+| `JOB_POOL_DB` | `data/pool.db` | SQLite pool path |
+| `POOL_PORT` | `3115` | stats/fresh HTTP port |
+| `RIVER_HOURS` | `1` | hours between passes |
+| `RIVER_FLOOR` | `500` | refill when fresh drops below this |
+| `RIVER_TERMS` | `28` | expanded query count |
+| `FRESH_DAYS` | `7` | default freshness window served by `/pool/fresh` |
+| `RIVER_PROFILE` | — | path to `profile.json` (enables fit ranking) |
+| `RERANK_URL` | — | optional remote reranker URL (local scoring otherwise) |
 
-```bash
-npm run smoke   # hits both live sources + reranker, asserts schema validity
-```
+## Sources (all $0, keyless)
+
+| Source | What it gives | Notes |
+|---|---|---|
+| **Greenhouse boards** (46) | live postings per company | `boards-api.greenhouse.io/v1/boards/<slug>/jobs` |
+| **Ashby boards** (13) | live postings per company | `api.ashbyhq.com/posting-api/job-board/<slug>` |
+| **Lever boards** (4) | live postings per company | `api.lever.co/v0/postings/<slug>` |
+| **freehire** | hosted ATS feed | their `q` search param is broken upstream — the adapter filters client-side |
+| **jobseek** | keyless MCP search | ~16 results/query cap — term fan-out makes up for it |
+
+Verified slug counts live in `data/verified_slugs.json`. **Adding a board:** drop
+a candidate slug into `scripts/probe_slugs.mjs`, run it — it keeps only boards
+that actually return jobs — then commit the updated JSON.
+
+> License note: jobseek's curated data is CC BY-NC 4.0 — live search/registry
+> only, never mass-republish in a paid product.
 
 ## Structure
 
 ```
-src/sources/freehire.mjs   keyless hosted-API adapter
-src/sources/jobseek.mjs    keyless MCP adapter
-src/pipeline.mjs           join → dedupe → role-fit → rank
-src/rank.mjs               reranker client (configurable RERANK_URL)
-index.mjs                  CLI
-refill.mjs                 auto-refill daemon (scheduled, cross-run dedupe)
-profile.example.json       candidate profile (reranker schema)
-test/smoke.mjs             live self-check
+src/boards.mjs          verified ATS board fetchers (greenhouse/ashby/lever)
+src/expand.mjs          one term -> 28 variants
+src/store.mjs           SQLite pool: dedupe, expiry, stats, fresh queries
+src/rerank.mjs          local fit scoring + optional remote reranker client
+src/pipeline.mjs        term sources join (+role-fit)
+src/daemon.mjs          hourly loop + refill floor + /pool/stats HTTP server
+src/sources/            freehire + jobseek adapters
+index.mjs               search CLI
+scripts/probe_slugs*.mjs live slug verification
+data/verified_slugs.json  committed, verified board list
+data/pool.db            gitignored, runtime pool
 ```
+
+## Tests
+
+```bash
+npm run smoke   # hits both live term sources, asserts schema
+```
+
+Measured baseline (Nov 2026): **~2,650 raw jobs per pass** across 64 verified
+boards + 28 expanded term queries, in under a minute.
