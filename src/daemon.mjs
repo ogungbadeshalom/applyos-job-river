@@ -14,6 +14,7 @@ import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { runRiver, DEFAULT_SOURCES } from './pipeline.mjs';
 import { fetchAllBoards } from './boards.mjs';
+import { fetchAllFeeds } from './feeds.mjs';
 import { expandTerms } from './expand.mjs';
 import { upsertMany, expireOld, stats, freshJobs, poolDb } from './store.mjs';
 import { rankJobs, LOCAL_THRESHOLD } from './rerank.mjs';
@@ -70,17 +71,30 @@ async function termPass() {
   return { raw, terms: terms.length };
 }
 
-/** Full pass (boards + terms + expire) — what the hourly tick runs. */
+/** Feed pass: keyless aggregator APIs + RSS (RemoteOK, Jobicy, WorkingNomads, Remotive, WWR). */
+async function feedPass() {
+  const { jobs, yields, errors } = await fetchAllFeeds();
+  const counts = upsertMany(jobs);
+  const perSource = {};
+  for (const y of yields) perSource[y.source] = (perSource[y.source] || 0) + y.raw;
+  stamp('feeds', { feeds_ok: yields.length, raw: jobs.length, ...counts, per_source: perSource });
+  if (errors.length) console.error('[pool] feed errors (partial):\n  ' + errors.join('\n  '));
+  return { raw: jobs.length, yields, errors };
+}
+
+/** Full pass (boards + terms + feeds + expire) — what the hourly tick runs. */
 export async function fullPass() {
   const t0 = Date.now();
   let boardRes = { raw: 0, errors: [] };
   let termRes = { raw: 0 };
+  let feedRes = { raw: 0, errors: [] };
   try { boardRes = await boardPass(); } catch (e) { console.error('[pool] board pass failed:', e.message); }
   try { termRes = await termPass(); } catch (e) { console.error('[pool] term pass failed:', e.message); }
+  try { feedRes = await feedPass(); } catch (e) { console.error('[pool] feed pass failed:', e.message); }
   let expired = 0;
   try { expired = expireOld(); } catch (e) { console.error('[pool] expire failed:', e.message); }
   const s = stats();
-  stamp('pass done', { raw_boards: boardRes.raw, raw_terms: termRes.raw, expired, ms: Date.now() - t0, fresh: s.fresh_total, fresh_week: s.fresh_week, added_today: s.added_today });
+  stamp('pass done', { raw_boards: boardRes.raw, raw_terms: termRes.raw, raw_feeds: feedRes.raw, expired, ms: Date.now() - t0, fresh: s.fresh_total, fresh_week: s.fresh_week, added_today: s.added_today });
   return s;
 }
 
