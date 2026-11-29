@@ -3,7 +3,7 @@
 
 import { freehireSource } from './sources/freehire.mjs';
 import { jobseekSource } from './sources/jobseek.mjs';
-import { rankJobs } from './rank.mjs';
+import { rankJobs } from './rerank.mjs';
 
 export const DEFAULT_SOURCES = [freehireSource, jobseekSource];
 

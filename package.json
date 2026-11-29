@@ -6,7 +6,10 @@
   "main": "index.mjs",
   "scripts": {
     "search": "node index.mjs",
-    "smoke": "node test/smoke.mjs"
+    "smoke": "node test/smoke.mjs",
+    "daemon": "node src/daemon.mjs",
+    "pass": "node src/daemon.mjs --once",
+    "stats": "node -e \"import('./src/store.mjs').then(s=>console.log(JSON.stringify(s.stats(),null,2)))\""
   },
   "engines": {
     "node": ">=18"
